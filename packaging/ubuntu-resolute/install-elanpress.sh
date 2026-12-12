@@ -81,7 +81,7 @@ trap cleanup EXIT
 
 info "Instalando herramientas base de compilación desde los repositorios configurados"
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends git devscripts build-essential ca-certificates
+sudo apt-get install -y --no-install-recommends git devscripts equivs build-essential ca-certificates
 
 info "Descargando la fuente Ubuntu validada ($SOURCE_COMMIT)"
 git clone --filter=blob:none "$SOURCE_URL" "$WORK_DIR/source"
@@ -126,6 +126,9 @@ if ((CONFIGURE_PAM)); then
   info "Instalando fprintd y el módulo PAM oficial de Ubuntu"
   sudo apt-get install -y fprintd libpam-fprintd
 
+  info "Reiniciando fprintd para que cargue la biblioteca libfprint recién instalada"
+  sudo systemctl restart fprintd
+
   if ((ENROLL)); then
     username="${SUDO_USER:-$USER}"
     [[ -n "$username" ]] || die "No se pudo determinar el usuario para enrolar."
@@ -142,6 +145,30 @@ if ((CONFIGURE_PAM)); then
 fi
 
 info "Instalación terminada"
-printf 'Verifica el lector con: fprintd-list %q\n' "${SUDO_USER:-$USER}"
-printf 'Prueba la huella con: fprintd-verify --finger right-index-finger %q\n' "${SUDO_USER:-$USER}"
+username="${SUDO_USER:-$USER}"
+printf 'La base de huellas del driver press es independiente de la del driver swipe.\n'
+if ((CONFIGURE_PAM)); then
+  if ((ENROLL)); then
+    printf '\nPara validar la huella enrolada por el script:\n'
+    printf '  fprintd-list %q\n' "$username"
+    printf '  fprintd-verify --finger right-index-finger %q\n' "$username"
+  else
+    printf '\nPara validar el driver y enrolar (si aún no hay huellas en ElanTech press-type):\n'
+    printf '  fprintd-list %q\n' "$username"
+    printf '  fprintd-enroll --finger right-index-finger %q\n' "$username"
+    printf '  fprintd-verify --finger right-index-finger %q\n' "$username"
+  fi
+  printf 'El script configuró PAM; el login real aún debe probarse en la pantalla de inicio.\n'
+else
+  printf '\nComandos manuales para validar el driver; --no-pam no instala fprintd ni reinicia el servicio:\n'
+  printf '  sudo apt-get install fprintd  # solo si fprintd no está instalado\n'
+  printf '  sudo systemctl restart fprintd\n'
+  printf '  fprintd-list %q\n' "$username"
+  printf '  fprintd-enroll --finger right-index-finger %q  # si aún no hay huellas en ElanTech press-type\n' "$username"
+  printf '  fprintd-verify --finger right-index-finger %q\n' "$username"
+  printf 'PAM no se modificó. Para habilitarlo después de validar fprintd y conservar la contraseña como alternativa:\n'
+  printf '  sudo pam-auth-update --enable fprintd\n'
+  printf '  sudo sh %q\n' "$PACKAGE_DIR/configure-pam-fingerprint.sh"
+  printf 'Después, prueba SDDM iniciando la autenticación (Enter) y colocando el dedo cuando lo solicite.\n'
+fi
 printf 'Rollback documentado en: %s/rollback/ y pasos en %s/README.md\n' "$PACKAGE_DIR" "$PACKAGE_DIR"

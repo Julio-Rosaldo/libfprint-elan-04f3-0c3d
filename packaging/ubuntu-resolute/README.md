@@ -10,13 +10,34 @@ Para un Ubuntu Resolute amd64 (incluidas distribuciones derivadas que reporten b
 ./packaging/ubuntu-resolute/install-elanpress.sh
 ```
 
-El script solicita `sudo` para las operaciones que modifican el sistema. Descarga la fuente fijada al commit verificado, aplica los parches del proyecto, instala las herramientas base, resuelve e instala los `Build-Depends` declarados por el paquete, compila los `.deb`, los instala, instala `fprintd` y `libpam-fprintd`, inicia el enrolamiento del índice derecho para el usuario actual y habilita el perfil PAM oficial de Ubuntu. Después configura `max-tries=3` y `timeout=30` para `pam_fprintd` en `/etc/pam.d/common-auth`; antes guarda una copia en `/etc/pam.d/common-auth.elanpress-backup`. No habilita el modo debug. La ruta PAM mantiene el método de contraseña alternativo. Al final imprime comandos para listar y verificar la huella.
+El script solicita `sudo` para las operaciones que modifican el sistema. Descarga la fuente fijada al commit verificado, aplica los parches del proyecto, instala las herramientas base (incluido `equivs`, requerido por `mk-build-deps`), resuelve e instala los `Build-Depends` declarados por el paquete y compila los `.deb`. En el modo predeterminado instala los paquetes, instala `fprintd` y `libpam-fprintd`, reinicia `fprintd` para que cargue la nueva biblioteca, inicia el enrolamiento del índice derecho para el usuario actual y habilita el perfil PAM oficial de Ubuntu. Después configura `max-tries=3` y `timeout=30` para `pam_fprintd` en `/etc/pam.d/common-auth`; antes guarda una copia en `/etc/pam.d/common-auth.elanpress-backup`. No habilita el modo debug y la ruta PAM conserva la contraseña como alternativa. Al final imprime comandos informativos para listar/enrolar/verificar según las opciones; la verificación y el login real no se ejecutan automáticamente.
 
 El script **no** toca PAM, instala paquetes ni cambia el sistema si se usa `--build-only`; esta opción deja los `.deb` en `packages/`. `--no-pam` instala únicamente los paquetes libfprint, y `--no-enroll` configura fprintd/PAM sin iniciar un nuevo enrolamiento. Se puede ver la ayuda con `--help`.
 
 Por seguridad, el script se detiene antes de cambiar el sistema si la arquitectura no es amd64, la base no es Resolute o las versiones instaladas de libfprint no coinciden con la versión de Ubuntu validada (o con el paquete local ya creado). No es todavía un instalador universal para Noble, Jammy u otras versiones: cada serie necesita fuente, ABI, parches y pruebas propios. Requiere conexión a Internet, repositorios APT funcionales y autorización sudo. La compilación omite la suite de pruebas del empaquetado (`nocheck`); no sustituye la verificación manual de enrolamiento/lectura.
 
 El perfil PAM lo administra `pam-auth-update`; se recomienda conservar siempre un método alternativo de contraseña. Para volver a fijar los dos parámetros después de una regeneración de PAM, ejecutar `sudo sh packaging/ubuntu-resolute/configure-pam-fingerprint.sh`. Para retirar el perfil, ejecutar `sudo pam-auth-update --disable fprintd`. Para restaurar las bibliotecas oficiales, seguir la sección [Rollback](#rollback).
+
+Con `--no-pam`, el instalador solo compila e instala libfprint y deja PAM intacto. Al terminar muestra los pasos manuales para ejecutar como el usuario de la sesión; instalar `fprintd` (si hace falta) y reiniciar el servicio requieren `sudo`:
+
+```sh
+sudo apt-get install fprintd  # solo si fprintd no está instalado
+sudo systemctl restart fprintd
+fprintd-list "$USER"
+fprintd-enroll --finger right-index-finger "$USER"  # solo si no hay huella en ElanTech press-type
+fprintd-verify --finger right-index-finger "$USER"
+```
+
+Una huella que estaba registrada bajo el controlador `swipe` no aparece como enrolada para `press-type`; cada controlador mantiene datos compatibles con su propio formato. El enrolamiento es interactivo y requiere levantar por completo el dedo entre etapas.
+
+Después de confirmar `verify-match`, PAM puede habilitarse manualmente (manteniendo el fallback de contraseña) con:
+
+```sh
+sudo pam-auth-update --enable fprintd
+sudo sh packaging/ubuntu-resolute/configure-pam-fingerprint.sh
+```
+
+Para login en SDDM, presionar Enter inicia la conversación PAM; después aparece el prompt para colocar el dedo. El usuario confirmó que el login y el desbloqueo funcionan con ese orden. No se muestra un popup separado de éxito; en SDDM se observa el resultado al pasar a la sesión. El bloque con estos mismos comandos se imprime al final del instalador cuando se usa `--no-pam`.
 
 ## Base fuente y parches
 
@@ -96,6 +117,12 @@ El empaquetado terminó sin errores, aunque mostró avisos no fatales de `dpkg-s
 
 ## Estado de instalación y prueba fprintd
 
+### Estado confirmado en este equipo (2026-12-12)
+
+Se ejecutó `install-elanpress.sh --no-pam`; los paquetes `libfprint-2-2` y `libfprint-2-tod1` quedaron instalados en `1:1.95.1+tod1-0ubuntu2+elanpress1`. APT mostró una nota de descarga unsandboxed para el `.deb` local, pero la transacción terminó y los paquetes quedaron instalados. La primera consulta mantuvo el daemon activo con la identificación anterior `swipe`; después de `sudo systemctl restart fprintd`, `fprintd-list julio` identificó `ElanTech press-type fingerprint sensor`. La lista actual muestra `left-index-finger`, confirmando que el enrolamiento con el driver press está guardado y visible a través de fprintd.
+
+La ejecución inicial con `--no-pam` dejó PAM intacto. En la actualización posterior, `fprintd-verify --finger left-index-finger julio` devolvió `verify-match (done)`. Después se habilitó el perfil con `sudo pam-auth-update --enable fprintd` y se ejecutó `configure-pam-fingerprint.sh`; `common-auth` quedó con `pam_fprintd.so max-tries=3 timeout=30` seguido de `pam_unix.so nullok try_first_pass`. El fallback de contraseña está presente. El usuario confirmó que el desbloqueo y el login real de SDDM funcionan con esta secuencia: presionar Enter para iniciar autenticación y colocar el dedo cuando aparece el prompt. El journal muestra `Place your left index finger on the fingerprint reader`, seguido de autenticación exitosa, `LoginSucceeded` y apertura de sesión PAM. No hay popup separado de éxito; SDDM continúa al escritorio.
+
 Los dos paquetes locales ya se instalaron mediante APT. La transacción confirmó que solo actualizó `libfprint-2-2` y `libfprint-2-tod1`, y ejecutó los triggers de udev y libc. Después, `fprintd-list julio` encontró el lector `ElanTech press-type fingerprint sensor`.
 
 El enrolamiento mediante fprintd se completó para `julio` con el índice derecho. Los comandos usados fueron:
@@ -112,9 +139,9 @@ Los últimos logs de SDDM muestran que el greeter solicita el dedo y fprintd ini
 
 Como control, `/tmp/pamtester-local/root/usr/bin/pamtester sddm julio authenticate` sí pasó: el driver vio contacto (74.4 %, 83.6 %, 88.2 %), 199 keypoints, score 12 y `verify-match`. Esto confirma que el mismo servicio PAM puede autenticar y que la configuración no está desactivada. La diferencia pendiente es que los intentos reales de SDDM no generaron frames touch. El log del screen locker KDE, separado de SDDM, también registró `verify-match`.
 
-El journal compartido pertenece a `kscreenlocker_greet` (bloqueo de pantalla KDE), no a SDDM: `kde-fingerprint` obtuvo `verify-match`, mientras el servicio paralelo `kde` no pudo reclamar el lector ya ocupado. El usuario confirmó que Enter completó el desbloqueo. Esto coincide con el [reporte KDE #521469](https://bugs.kde.org/show_bug.cgi?id=521469) de Plasma 6.6.4 en Ubuntu 26.04, donde puede hacer falta una confirmación manual después de que PAM acepte la huella. Además, `pam_kwallet5` no recibe la contraseña de la cartera desde la huella. Falta confirmar un login real de SDDM con huella.
+El journal histórico de bloqueo pertenece a `kscreenlocker_greet` (bloqueo de pantalla KDE), no a SDDM: `kde-fingerprint` obtuvo `verify-match`, mientras el servicio paralelo `kde` no pudo reclamar el lector ya ocupado. El usuario confirmó que Enter completó el desbloqueo. Esto coincide con el [reporte KDE #521469](https://bugs.kde.org/show_bug.cgi?id=521469) de Plasma 6.6.4 en Ubuntu 26.04, donde puede hacer falta una confirmación manual después de que PAM acepte la huella. Además, `pam_kwallet5` no recibe la contraseña de la cartera desde la huella. El login SDDM se confirmó posteriormente, según el estado actual arriba.
 
-El debug PAM y el drop-in temporal de fprintd permanecen activos para otra captura SDDM. Tras la prueba, revisar `journalctl --since '2 minutes ago' --no-pager | grep -E 'pam_fprintd|pam_kwallet5|sddm'` y `journalctl -u fprintd --since '5 minutes ago' --no-pager | grep -E 'elanpress|poll:|capture gate|score:|match'`. Después ejecutar `sudo sh packaging/ubuntu-resolute/disable-pam-debug.sh` y `sudo sh packaging/ubuntu-resolute/disable-fprintd-debug.sh` para retirarlos conservando timeout y max-tries.
+En aquella ronda se indicó que el debug PAM y un drop-in temporal de fprintd estaban activos. La instalación vigente se hizo con `--no-pam`, que no administra esos archivos; su estado actual no se ha vuelto a inspeccionar y debe comprobarse antes de una nueva captura SDDM. Para revisar los registros después de una prueba, usar `journalctl --since '2 minutes ago' --no-pager | grep -E 'pam_fprintd|pam_kwallet5|sddm'` y `journalctl -u fprintd --since '5 minutes ago' --no-pager | grep -E 'elanpress|poll:|capture gate|score:|match'`. Si esos archivos temporales siguen presentes y se desea retirarlos, ejecutar `sudo sh packaging/ubuntu-resolute/disable-pam-debug.sh` y `sudo sh packaging/ubuntu-resolute/disable-fprintd-debug.sh`; esto conserva timeout y max-tries.
 
 ## Rollback
 

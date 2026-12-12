@@ -1,6 +1,6 @@
 # Desarrollo y validación de `elanpress`
 
-Este documento registra el origen del código, los cambios locales, la preparación del entorno y las pruebas realizadas para el sensor ElanTech press-type. Describe la copia de desarrollo de este proyecto; **no afirma que la biblioteca se haya instalado en el sistema ni que PAM/fprintd estén configurados**.
+Este documento registra el origen del código, los cambios locales, la preparación del entorno y las pruebas realizadas para el sensor ElanTech press-type. El estado vigente confirmado al 2026-12-12 se resume abajo; las secciones posteriores conservan también el historial de pruebas anteriores, que no necesariamente describe la configuración PAM vigente.
 
 ## Estado de los repositorios
 
@@ -18,6 +18,18 @@ Este documento registra el origen del código, los cambios locales, la preparaci
 - El ejemplo identifica el controlador como `ElanTech press-type fingerprint sensor`, driver `elanpress`.
 - Entorno usado para compilar: Meson 1.10.1, GCC 15.2.0, GLib 2.88.0, GUsb 0.4.9, OpenSSL 3.5.5 y libudev 259.
 - La máquina tiene recursos limitados (aprox. 3.5 GiB RAM); evitar compilaciones simultáneas innecesarias. Se reportó ZRAM de 1.8 GiB y swapfile de 4 GiB.
+
+## Estado vigente: controlador, PAM y login SDDM verificados
+
+- Los paquetes locales Ubuntu `1:1.95.1+tod1-0ubuntu2+elanpress1` se instalaron en este equipo mediante `packaging/ubuntu-resolute/install-elanpress.sh --no-pam`.
+- Tras reiniciar `fprintd` con `sudo systemctl restart fprintd`, `fprintd-list julio` identificó el dispositivo como `ElanTech press-type fingerprint sensor` (driver press, no swipe).
+- `fprintd-list julio` muestra `left-index-finger` para el sensor press: el enrolamiento con el controlador modificado quedó almacenado y visible desde el servicio real fprintd.
+- El usuario confirmó que tanto el login de SDDM como el desbloqueo del equipo funcionan con esta secuencia: presionar Enter para iniciar la autenticación y luego colocar el dedo cuando aparece la indicación. No aparece un popup explícito de éxito; SDDM continúa al escritorio.
+- `fprintd-verify --finger left-index-finger julio` devolvió `verify-match (done)` con el enrolamiento actual, confirmando captura y comparación por el driver press instalado.
+- Se activó el perfil mediante `sudo pam-auth-update --enable fprintd` y se aplicó `configure-pam-fingerprint.sh`. La comprobación de `common-auth` muestra `pam_fprintd.so max-tries=3 timeout=30` seguido de `pam_unix.so nullok try_first_pass`; se conserva así el fallback de contraseña.
+- El journal adjunto de SDDM registra el prompt `Place your left index finger on the fingerprint reader`, seguido por `Authentication ... successful`, `LoginSucceeded` y apertura de sesión PAM. Esto confirma que el greeter de SDDM y el perfil PAM llegan al login exitoso con la interacción indicada.
+- No hay razón actual para cambiar el driver por la falta de popup: el driver, `fprintd-verify`, PAM, SDDM y el desbloqueo están funcionando. La solicitud solo aparece después de presionar Enter, que inicia la conversación de autenticación. KWallet puede seguir sin desbloquearse automáticamente porque una huella no proporciona la contraseña de la cartera.
+- El script ahora informa los comandos manuales de reinicio, listado, enrolamiento condicional y verificación; en su modo predeterminado también reinicia `fprintd` antes de enrolar.
 
 ## Cambios de código para `elanpress`
 
@@ -124,14 +136,15 @@ No ejecutar el ejemplo con `sudo` desde el árbol fuente sin considerar que el a
 
 ## Pendiente
 
-- Probar verify e identify usando la impresión serializada, así como persistencia y deserialización tras reiniciar el proceso.
-- Decidir cómo probar con fprintd/PAM sin reemplazar la biblioteca del sistema; no se ha instalado esta compilación.
+- Probar identify usando la impresión serializada, así como persistencia y deserialización tras reiniciar el proceso.
+- Mejora UX opcional (independiente del driver): mostrar antes de autenticar “Presiona Enter; cuando aparezca la indicación, coloca tu dedo en el lector”. El driver ya reporta `FP_FINGER_STATUS_NEEDED` durante una operación (por ejemplo, en [elanpress.c](./libfprint/drivers/elanpress.c#L501)); libfprint comunica estado, no texto arbitrario ni una interfaz, y la operación no empieza hasta que PAM llama al servicio. Cambiar el driver no puede mostrar una instrucción antes de Enter; como máximo, cambiar el prompt de PAM afectaría el texto posterior a Enter. Para el aviso previo, SDDM necesita un tema QML propio y el bloqueo de Plasma otra interfaz/tema con `contents/lockscreen/LockScreen.qml`. Evitar editar directamente archivos del sistema para que las actualizaciones no borren el cambio. Véase la [guía oficial de temas Plasma](https://develop.kde.org/docs/plasma/) y la [guía de portado a Plasma 6](https://develop.kde.org/docs/plasma/theme/theme-porting-to-plasma6/).
+- Confirmar si KWallet necesita desbloqueo manual tras un login por huella, ya que PAM no recibe la contraseña de la cartera.
 - Revisar y retirar o conservar deliberadamente la instrumentación `fp_dbg` una vez concluida la depuración.
 - Excluir `test-storage.variant` de cualquier commit o paquete. Verificar el estado con `git status` antes de publicar.
 
 ## Integración posterior con Kubuntu / fprintd
 
-Los pasos de esta sección se registran a medida que se completan. Se compiló y luego se instaló un paquete local de prueba. **PAM no se ha cambiado y la autenticación por huella todavía no está activada**.
+Los pasos de esta sección conservan el historial de la integración. El estado vigente, incluido PAM habilitado y login SDDM confirmado, se resume al comienzo del documento; las observaciones más antiguas de esta sección corresponden a rondas previas.
 
 ### Paso 1 completado: inventario de la instalación y PAM
 
@@ -259,11 +272,15 @@ Se ejecutó una prueba del servicio PAM sin cerrar la sesión:
 
 La salida fue `pamtester: successfully authenticated`. En las trazas del driver, las primeras lecturas estaban despejadas; luego apareció contacto (74.4 %, 83.6 %, 88.2 %), 199 keypoints y score 12. El journal terminó con `Verify result: verify-match (done: 1)`. Esto demuestra que el lector, la impresión y la pila PAM `sddm` pueden autenticar juntos.
 
-### Pendiente: confirmar SDDM en el greeter
+### Intentos iniciales de SDDM antes de la confirmación actual
 
 En el log real de SDDM, el greeter sí envió `Place your right index finger on the fingerprint reader`, pero fprintd registró 1.354 `poll: clear` y cero `poll: touch` durante tres ventanas. Los `verify-no-match` finales ocurrieron después de cancelar la operación por timeout, no después de comparar una huella. En esa misma sesión, una autenticación `sudo` anterior sí terminó en `verify-match`. El perfil actual ya tiene `max-tries=3` y `timeout=30`; en los intentos fallidos no llegó un evento de contacto que permitiera usar los reintentos.
 
-SDDM no está rechazando un lector no soportado: inició PAM, fprintd encontró la impresión y el greeter mostró el prompt. En esos intentos, el driver vio el pad despejado; no hubo lectura que el matcher pudiera aceptar o rechazar. El texto de la página Users de System Settings (“Logging into the system with your fingerprint is not yet supported”) es un aviso genérico de Plasma, no una detección del estado del lector; se ha reportado ese texto como incorrecto en Debian. [Bug Debian #1109740](https://bugs.debian.org/1109740). Si el dedo estaba efectivamente apoyado tras cada prompt SDDM, queda por investigar por qué el frame no muestra cobertura touch en ese contexto.
+En esos intentos iniciales el driver vio el pad despejado; no hubo lectura que el matcher pudiera aceptar o rechazar. El texto de la página Users de System Settings (“Logging into the system with your fingerprint is not yet supported”) es un aviso genérico de Plasma, no una detección del estado del lector; se ha reportado ese texto como incorrecto en Debian. [Bug Debian #1109740](https://bugs.debian.org/1109740).
+
+### Resultado actual de SDDM
+
+En la prueba posterior, el usuario inició la autenticación presionando Enter; SDDM mostró `Place your left index finger on the fingerprint reader`. Después de colocar el dedo, el greeter registró `Authentication ... successful`, emitió `LoginSucceeded` y abrió la sesión PAM. El usuario confirmó que el mismo orden (Enter y luego dedo) también desbloquea el equipo. No aparece un popup independiente de éxito: el prompt de huella inicia la autenticación y el greeter pasa al escritorio al terminar. Este flujo funciona; cualquier cambio para solicitar la huella antes de Enter o añadir feedback visual sería una mejora de UX independiente del driver.
 
 El debug PAM y el drop-in temporal de fprintd siguen activos para una repetición controlada. Tras un intento SDDM, recoger:
 

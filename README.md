@@ -30,7 +30,8 @@ This working copy includes an experimental ElanTech press-type sensor driver. Se
 - **Driver:** `elanpress`.
 - **Platform:** Linux.
 - **Framework:** `libfprint`.
-- **Authentication integration:** `fprintd` / PAM.
+- **fprintd status on the validation machine:** the modified `press` driver is installed, detected after restarting `fprintd`, and `left-index-finger` is listed as enrolled.
+- **Authentication integration:** `fprintd-verify` returned `verify-match`; PAM is enabled with `pam_unix` password fallback. Fingerprint login and screen unlock both work after pressing Enter to start authentication and then placing the finger.
 
 ## History
 
