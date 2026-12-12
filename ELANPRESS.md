@@ -137,10 +137,13 @@ No ejecutar el ejemplo con `sudo` desde el árbol fuente sin considerar que el a
 ## Pendiente
 
 - Probar identify usando la impresión serializada, así como persistencia y deserialización tras reiniciar el proceso.
-- Mejora UX opcional (independiente del driver): mostrar antes de autenticar “Presiona Enter; cuando aparezca la indicación, coloca tu dedo en el lector”. El driver ya reporta `FP_FINGER_STATUS_NEEDED` durante una operación (por ejemplo, en [elanpress.c](./libfprint/drivers/elanpress.c#L501)); libfprint comunica estado, no texto arbitrario ni una interfaz, y la operación no empieza hasta que PAM llama al servicio. Cambiar el driver no puede mostrar una instrucción antes de Enter; como máximo, cambiar el prompt de PAM afectaría el texto posterior a Enter. Para el aviso previo, SDDM necesita un tema QML propio y el bloqueo de Plasma otra interfaz/tema con `contents/lockscreen/LockScreen.qml`. Evitar editar directamente archivos del sistema para que las actualizaciones no borren el cambio. Véase la [guía oficial de temas Plasma](https://develop.kde.org/docs/plasma/) y la [guía de portado a Plasma 6](https://develop.kde.org/docs/plasma/theme/theme-porting-to-plasma6/).
 - Confirmar si KWallet necesita desbloqueo manual tras un login por huella, ya que PAM no recibe la contraseña de la cartera.
 - Revisar y retirar o conservar deliberadamente la instrumentación `fp_dbg` una vez concluida la depuración.
 - Excluir `test-storage.variant` de cualquier commit o paquete. Verificar el estado con `git status` antes de publicar.
+
+## Mejora opcional de interfaz (fuera del alcance del driver)
+
+Como el driver, `fprintd-verify`, PAM, SDDM y el desbloqueo ya funcionan, la indicación previa “Presiona Enter; cuando aparezca la indicación, coloca tu dedo en el lector” queda como mejora opcional de UX, no como pendiente de soporte biométrico. El driver ya reporta `FP_FINGER_STATUS_NEEDED` durante una operación (por ejemplo, en [elanpress.c](./libfprint/drivers/elanpress.c#L501)); libfprint comunica estado, no texto arbitrario ni una interfaz, y la operación no empieza hasta que PAM llama al servicio. Cambiar el driver no puede mostrar una instrucción antes de Enter; cambiar el prompt de PAM solo afectaría el texto posterior a Enter. Para el aviso previo, SDDM necesita un tema QML propio y el bloqueo de Plasma otra interfaz/tema con `contents/lockscreen/LockScreen.qml`. Evitar editar directamente archivos del sistema para que las actualizaciones no borren el cambio. Véase la [guía oficial de temas Plasma](https://develop.kde.org/docs/plasma/) y la [guía de portado a Plasma 6](https://develop.kde.org/docs/plasma/theme/theme-porting-to-plasma6/).
 
 ## Integración posterior con Kubuntu / fprintd
 
