@@ -11,13 +11,12 @@ Este documento registra el origen del código, los cambios locales, la preparaci
 - La base del código local es el commit `6f9479c3d55f847c1b3769f28ceb99227f9858cf` (`synaptics: Add new PID 0x10b`, 2026-09-02), descendiente del tag `v1.94.100` (`80a4b5ec612892c5c056c48dddaa561452cf37ec`) por 10 commits. El upstream limpio estaba en `e7d5dff00aec813df43ed8d13dcd5b5e6ee1ca9b` cuando se clonó.
 - Los cambios de `elanpress` no están comprometidos en Git. Revisar `git status` antes de trabajar o copiar cambios.
 
-## Hardware y entorno observado
+## Plataforma y sensor
 
-- Equipo Fujitsu x86_64, Kubuntu 26.04.1 (`resolute`); kernel observado: `7.0.0-48-generic`.
+- Plataforma objetivo: Kubuntu 26.04.1 (`resolute`); kernel observado: `7.0.0-48-generic`.
 - Sensor USB observado: `04f3:0c3d`, Elan Microelectronics Corp. Dimensiones informadas: `144x64`.
 - El ejemplo identifica el controlador como `ElanTech press-type fingerprint sensor`, driver `elanpress`.
 - Entorno usado para compilar: Meson 1.10.1, GCC 15.2.0, GLib 2.88.0, GUsb 0.4.9, OpenSSL 3.5.5 y libudev 259.
-- La máquina tiene recursos limitados (aprox. 3.5 GiB RAM); evitar compilaciones simultáneas innecesarias. Se reportó ZRAM de 1.8 GiB y swapfile de 4 GiB.
 
 ## Estado vigente: controlador, PAM y login SDDM verificados
 
@@ -95,7 +94,7 @@ OpenSSL también necesitó instalarse/configurarse antes de la compilación sati
 ninja -C builddir
 ```
 
-No se ejecutó `meson install`, no se reemplazó la biblioteca del sistema y no se modificaron paquetes, reglas udev globales ni archivos de PAM. Las versiones reportadas previamente para el sistema eran libfprint `1:1.95.1+tod1-0ubuntu2` y fprintd `1.94.5`; son distintas de la biblioteca de desarrollo `1.94.100`.
+En aquella etapa de compilación local no se ejecutó `meson install`, no se reemplazó la biblioteca del sistema ni se modificaron paquetes, reglas udev globales o archivos PAM. Después se integró e instaló por separado el paquete Ubuntu con `elanpress`, descrito en el historial de esta guía.
 
 ## Pruebas realizadas
 
@@ -120,13 +119,13 @@ El registro del 2026-12-10 confirmó:
 
 El primer ensayo se canceló después de la etapa 1. En el ensayo completo el enrolamiento sí concluyó. Los registros mostraron que una pulsación no se considera nueva hasta que se observa el pad despejado durante 10 sondeos consecutivos; mantener el dedo apoyado o volver a tocarlo antes de que el controlador detecte la liberación no suma una etapa.
 
-La compilación posterior a añadir las trazas terminó correctamente con Ninja (23 acciones); `git diff --check` no reportó errores. No se ejecutó la suite de pruebas automatizadas, ni se validaron verify/identify con una impresión guardada.
+La compilación local de esa etapa terminó correctamente con Ninja (23 acciones); no se ejecutó la suite automatizada ni se probó verify/identify con la impresión serializada del ejemplo. Más adelante, el paquete integrado se verificó con `fprintd-verify` y login PAM/SDDM, tal como registra el estado vigente al inicio de esta guía.
 
 ## Datos locales de la prueba y privacidad
 
 El ejemplo `enroll` no guarda la impresión en el hardware: como el dispositivo no anuncia almacenamiento, su utilidad de ejemplo serializa el print localmente en `test-storage.variant` (ruta relativa al directorio actual). Se creó al ejecutar el ejemplo desde la raíz del repositorio. El aviso inicial `Error loading storage, assuming it is empty` significa que no había un archivo previo; no impidió guardar el resultado final.
 
-Ese archivo contiene datos biométricos, no debe añadirse a Git ni compartirse. La copia de este proyecto lo tiene con permisos `0600`; revisar y restringir también cualquier otra copia antes de usarla:
+Ese archivo contiene datos biométricos. En la revisión del 2026-12-12 se descubrió que había sido incluido en el commit inicial `6581dd1`, pese a la recomendación anterior de no añadirlo. Se eliminó del índice, se añadió a `.gitignore`, se conservó la copia local con permisos `0600`, y se reescribió y actualizó el historial de `main` en `origin` para quitarlo de todos los commits. También se purgó el objeto sensible del repositorio local. Clones anteriores o cachés del servidor podrían conservar copias; el archivo local permanece ignorado y fuera del historial actual.
 
 ```sh
 chmod 600 test-storage.variant
@@ -139,7 +138,6 @@ No ejecutar el ejemplo con `sudo` desde el árbol fuente sin considerar que el a
 - Probar identify usando la impresión serializada, así como persistencia y deserialización tras reiniciar el proceso.
 - Confirmar si KWallet necesita desbloqueo manual tras un login por huella, ya que PAM no recibe la contraseña de la cartera.
 - Revisar y retirar o conservar deliberadamente la instrumentación `fp_dbg` una vez concluida la depuración.
-- Excluir `test-storage.variant` de cualquier commit o paquete. Verificar el estado con `git status` antes de publicar.
 
 ## Mejora opcional de interfaz (fuera del alcance del driver)
 
@@ -166,7 +164,7 @@ Resultado observado en Kubuntu Resolute:
 - `fprintd` y `libpam-fprintd`: `1.94.5-4`; SDDM: `0.21.0+git20250502.4fe234b-2ubuntu3`.
 - `libfprint-2-2` y `libfprint-2-tod1`: `1:1.95.1+tod1-0ubuntu2`. `fprintd` carga ambas bibliotecas, por lo que el paquete a integrar debe conservar la variante TOD de Ubuntu; no basta con copiar una `.so` de la compilación upstream.
 - `/etc/pam.d/sddm` incluye `common-auth`; el `common-auth` actual no contiene `pam_fprintd.so`.
-- `/usr/share/pam-configs/fprintd` está instalado, pero tiene `Default: no`; el perfil no está activado.
+- En ese inventario inicial `/usr/share/pam-configs/fprintd` tenía `Default: no` y el perfil aún no estaba activado; se habilitó después en el paso 7.
 - `apt-cache showsrc libfprint` no funciona en esta máquina porque no hay URIs `deb-src` habilitadas. No se editaron fuentes APT ni se cambió el sistema para resolverlo.
 
 ### Paso 2 completado: fuente exacta del paquete Ubuntu
@@ -181,7 +179,7 @@ git -C /tmp/libfprint-resolute-source rev-parse HEAD
 head -n 1 /tmp/libfprint-resolute-source/debian/changelog
 ```
 
-La revisión obtenida es `7d4467c2f54a176e561bb9895f5b6bb8e13338c6`; su changelog declara `1:1.95.1+tod1-0ubuntu2`, igual a lo instalado. No usar la rama genérica `ubuntu` para esta integración: en la consulta apuntaba a la serie `stonking` y versión `1:1.95.2+tod1-1ubuntu1`. La integración a esta fuente se compiló en el paso 3; todavía falta probarla desde fprintd instalado.
+La revisión obtenida es `7d4467c2f54a176e561bb9895f5b6bb8e13338c6`; su changelog declara `1:1.95.1+tod1-0ubuntu2`, igual a lo instalado entonces. No usar la rama genérica `ubuntu` para esta integración: en la consulta apuntaba a la serie `stonking` y versión `1:1.95.2+tod1-1ubuntu1`. En ese momento faltaba probar desde fprintd; la verificación posterior con fprintd y PAM quedó completada en los pasos 5–9 y se resume al inicio.
 
 ### Paso 3 completado: parche Ubuntu y compilación aislada
 
@@ -257,7 +255,7 @@ El usuario habilitó el perfil de Ubuntu con:
 sudo pam-auth-update --enable fprintd
 ```
 
-La comprobación inicial mostró `pam_fprintd.so max-tries=1 timeout=10` seguido por `pam_unix.so nullok try_first_pass`, conservando la contraseña como fallback. `/etc/pam.d/sddm` incluye `common-auth` y `fprintd-list julio` muestra `right-index-finger`. Tras el primer timeout, el límite se aumentó a 30 s; el debug temporal está actualmente activado.
+La configuración de esa ronda inició con `pam_fprintd.so max-tries=1 timeout=10` seguido por `pam_unix.so nullok try_first_pass`, conservando la contraseña como fallback. `/etc/pam.d/sddm` incluye `common-auth` y `fprintd-list julio` mostraba entonces `right-index-finger`. Tras el primer timeout, el límite se aumentó a 30 s. El estado actual de la depuración temporal se inspeccionó el 2026-12-12 y se registra al final de esta sección.
 
 ### Paso 8 completado: coincidencia PAM en la pantalla de bloqueo KDE
 
@@ -279,20 +277,20 @@ La salida fue `pamtester: successfully authenticated`. En las trazas del driver,
 
 En el log real de SDDM, el greeter sí envió `Place your right index finger on the fingerprint reader`, pero fprintd registró 1.354 `poll: clear` y cero `poll: touch` durante tres ventanas. Los `verify-no-match` finales ocurrieron después de cancelar la operación por timeout, no después de comparar una huella. En esa misma sesión, una autenticación `sudo` anterior sí terminó en `verify-match`. El perfil actual ya tiene `max-tries=3` y `timeout=30`; en los intentos fallidos no llegó un evento de contacto que permitiera usar los reintentos.
 
-En esos intentos iniciales el driver vio el pad despejado; no hubo lectura que el matcher pudiera aceptar o rechazar. El texto de la página Users de System Settings (“Logging into the system with your fingerprint is not yet supported”) es un aviso genérico de Plasma, no una detección del estado del lector; se ha reportado ese texto como incorrecto en Debian. [Bug Debian #1109740](https://bugs.debian.org/1109740).
+En esos intentos iniciales el driver vio el pad despejado; no hubo lectura que el matcher pudiera aceptar o rechazar. Los intentos posteriores documentados abajo sí completaron el login. El texto de la página Users de System Settings (“Logging into the system with your fingerprint is not yet supported”) es un aviso genérico de Plasma, no una detección del estado del lector; se ha reportado ese texto como incorrecto en Debian. [Bug Debian #1109740](https://bugs.debian.org/1109740).
 
 ### Resultado actual de SDDM
 
 En la prueba posterior, el usuario inició la autenticación presionando Enter; SDDM mostró `Place your left index finger on the fingerprint reader`. Después de colocar el dedo, el greeter registró `Authentication ... successful`, emitió `LoginSucceeded` y abrió la sesión PAM. El usuario confirmó que el mismo orden (Enter y luego dedo) también desbloquea el equipo. No aparece un popup independiente de éxito: el prompt de huella inicia la autenticación y el greeter pasa al escritorio al terminar. Este flujo funciona; cualquier cambio para solicitar la huella antes de Enter o añadir feedback visual sería una mejora de UX independiente del driver.
 
-El debug PAM y el drop-in temporal de fprintd siguen activos para una repetición controlada. Tras un intento SDDM, recoger:
+En la configuración inspeccionada el 2026-12-12 no había `debug=on` en `/etc/pam.d/common-auth` (solo el marcador inactivo `# debug`) ni drop-in de fprintd en `/etc/systemd/system/fprintd.service.d`; `systemctl show` reportó vacíos `DropInPaths` y `Environment`. Por tanto, no había depuración temporal PAM/fprintd activa que retirar. El timeout de 30 y `max-tries=3` siguen configurados. Para futuras capturas se pueden recoger:
 
 ```sh
 journalctl --since '2 minutes ago' --no-pager | grep -E 'pam_fprintd|pam_kwallet5|sddm'
 journalctl -u fprintd --since '5 minutes ago' --no-pager | grep -E 'elanpress|poll:|capture gate|score:|match'
 ```
 
-Después retirar el debug conservando timeout y max-tries:
+Si se vuelve a activar el debug para otra investigación, retirarlo conservando timeout y max-tries:
 
 ```sh
 sudo sh packaging/ubuntu-resolute/disable-pam-debug.sh
